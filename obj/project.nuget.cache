@@ -1,0 +1,27 @@
+{
+  "version": 2,
+  "dgSpecHash": "35u78L76bN4=",
+  "success": true,
+  "projectFilePath": "D:\\Learning\\RedisLearning\\RedisWebAPI\\RedisWebAPI.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\JAYDEEP\\.nuget\\packages\\microsoft.aspnetcore.openapi\\10.0.9\\microsoft.aspnetcore.openapi.10.0.9.nupkg.sha512",
+    "C:\\Users\\JAYDEEP\\.nuget\\packages\\microsoft.openapi\\2.0.0\\microsoft.openapi.2.0.0.nupkg.sha512",
+    "C:\\Users\\JAYDEEP\\.nuget\\packages\\respite\\3.1.31\\respite.3.1.31.nupkg.sha512",
+    "C:\\Users\\JAYDEEP\\.nuget\\packages\\stackexchange.redis\\3.1.31\\stackexchange.redis.3.1.31.nupkg.sha512",
+    "C:\\Users\\JAYDEEP\\.nuget\\packages\\system.io.hashing\\10.0.5\\system.io.hashing.10.0.5.nupkg.sha512"
+  ],
+  "logs": [
+    {
+      "code": "NU1903",
+      "level": "Warning",
+      "message": "Package 'Microsoft.OpenApi' 2.0.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-v5pm-xwqc-g5wc",
+      "projectPath": "D:\\Learning\\RedisLearning\\RedisWebAPI\\RedisWebAPI.csproj",
+      "warningLevel": 1,
+      "filePath": "D:\\Learning\\RedisLearning\\RedisWebAPI\\RedisWebAPI.csproj",
+      "libraryId": "Microsoft.OpenApi",
+      "targetGraphs": [
+        "net10.0"
+      ]
+    }
+  ]
+}
