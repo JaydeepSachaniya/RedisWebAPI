@@ -1,1 +1,16 @@
+### Get Product
+
 GET http://localhost:5289/api/product/1001
+
+
+### Update Product
+
+PUT http://localhost:5289/api/product/1001
+Content-Type: application/json
+
+{
+    "id": 1001,
+    "name": "Product A",
+    "price": 300,
+    "isActive": true
+}

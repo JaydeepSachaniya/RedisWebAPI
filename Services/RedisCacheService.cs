@@ -24,17 +24,11 @@ public class RedisCacheService
         return JsonSerializer.Deserialize<T>(value.ToString());
     }
 
-    public async Task SetAsync<T>(
-        string key,
-        T value,
-        TimeSpan expiration)
+    public async Task SetAsync<T>(string key, T value, TimeSpan expiration)
     {
         string json = JsonSerializer.Serialize(value);
 
-        await _database.StringSetAsync(
-            key,
-            json,
-            expiration);
+        await _database.StringSetAsync(key, json, expiration);
     }
 
     public async Task RemoveAsync(string key)

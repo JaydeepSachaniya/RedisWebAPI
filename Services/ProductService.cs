@@ -1,0 +1,51 @@
+using Microsoft.Data.SqlClient;
+using RedisWebAPI.Models;
+
+namespace RedisWebAPI.Services;
+
+public class ProductService
+{
+    private readonly string _connectionString;
+
+    public ProductService(IConfiguration configuration)
+    {
+        _connectionString = configuration.GetConnectionString("SqlServer")
+            ?? throw new InvalidOperationException("SQL Server connection string is missing.");
+    }
+
+    public async Task<Product?> GetProductAsync(int id)
+    {
+        const string sql = """
+            SELECT
+                Id,
+                Name,
+                Price,
+                IsActive
+            FROM Products
+            WHERE Id = @Id
+            """;
+
+        await using var connection = new SqlConnection(_connectionString);
+
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(sql, connection);
+
+        command.Parameters.AddWithValue("@Id", id);
+
+        await using var reader = await command.ExecuteReaderAsync();
+
+        if (!await reader.ReadAsync())
+        {
+            return null;
+        }
+
+        return new Product
+        {
+            Id = reader.GetInt32(reader.GetOrdinal("Id")),
+            Name = reader.GetString(reader.GetOrdinal("Name")),
+            Price = reader.GetDecimal(reader.GetOrdinal("Price")),
+            IsActive = reader.GetBoolean(reader.GetOrdinal("IsActive"))
+        };
+    }
+}
