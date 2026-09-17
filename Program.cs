@@ -81,24 +81,34 @@ app.MapGet("/api/product/{id}", async (
     return Results.Ok(product);
 });
 
-app.MapPut("/api/product/{id}", async (int id, Product updatedProduct, RedisCacheService cache) =>
+app.MapPut("/api/product/{id}", async (int id, Product updatedProduct, RedisCacheService cache, ProductService productService) =>
 {
     Console.WriteLine();
     Console.WriteLine("UPDATE PRODUCT");
 
     // --------------------------------------------------
-    // 1. Simulate updating SQL Server
+    // Make sure URL ID matches body ID
     // --------------------------------------------------
+
+    updatedProduct.Id = id;
+
+    // --------------------------------------------------
+    // 1. Update SQL Server
+    // --------------------------------------------------
+
     Console.WriteLine("Updating product in SQL Server...");
 
-    await Task.Delay(1000);
+    bool updated = await productService.UpdateProductAsync(updatedProduct);
 
-    // In a real application, this is where
-    // we would execute UPDATE against SQL Server.
+    if (!updated)
+    {
+        return Results.NotFound();
+    }
 
     // --------------------------------------------------
     // 2. Delete Redis cache
     // --------------------------------------------------
+
     string cacheKey = $"product:{id}";
 
     await cache.RemoveAsync(cacheKey);
@@ -108,6 +118,7 @@ app.MapPut("/api/product/{id}", async (int id, Product updatedProduct, RedisCach
     // --------------------------------------------------
     // 3. Return updated product
     // --------------------------------------------------
+
     return Results.Ok(updatedProduct);
 });
 

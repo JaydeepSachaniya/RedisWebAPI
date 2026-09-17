@@ -48,4 +48,30 @@ public class ProductService
             IsActive = reader.GetBoolean(reader.GetOrdinal("IsActive"))
         };
     }
+
+    public async Task<bool> UpdateProductAsync(Product product)
+    {
+        const string sql = """
+            UPDATE Products SET
+                Name = @Name,
+                Price = @Price,
+                IsActive = @IsActive
+            WHERE Id = @Id
+        """;
+
+        await using var connection = new SqlConnection(_connectionString);
+
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(sql, connection);
+
+        command.Parameters.AddWithValue("@Id", product.Id);
+        command.Parameters.AddWithValue("@Name", product.Name);
+        command.Parameters.AddWithValue("@Price", product.Price);
+        command.Parameters.AddWithValue("@IsActive", product.IsActive);
+
+        int rowsAffected = await command.ExecuteNonQueryAsync();
+
+        return rowsAffected > 0;
+    }
 }
