@@ -14,25 +14,53 @@ public class RedisCacheService
 
     public async Task<T?> GetAsync<T>(string key)
     {
-        RedisValue value = await _database.StringGetAsync(key);
-
-        if (!value.HasValue)
+        try
         {
+            RedisValue value = await _database.StringGetAsync(key);
+
+            if (!value.HasValue)
+            {
+                return default;
+            }
+
+            return JsonSerializer.Deserialize<T>(value.ToString());
+        }
+        catch (RedisConnectionException ex)
+        {
+            Console.WriteLine($"Redis unavailable while reading key '{key}': {ex.Message}");
             return default;
         }
-
-        return JsonSerializer.Deserialize<T>(value.ToString());
     }
 
-    public async Task SetAsync<T>(string key, T value, TimeSpan expiration)
+    public async Task<bool> SetAsync<T>(string key, T value, TimeSpan expiration)
     {
-        string json = JsonSerializer.Serialize(value);
+        try
+        {
+            string json = JsonSerializer.Serialize(value);
 
-        await _database.StringSetAsync(key, json, expiration);
+            await _database.StringSetAsync(key, json, expiration);
+
+            return true;
+        }
+        catch (RedisConnectionException ex)
+        {
+            Console.WriteLine($"Redis unavailable while writing key '{key}': {ex.Message}");
+
+            return false;
+        }
     }
 
-    public async Task RemoveAsync(string key)
+    public async Task<bool> RemoveAsync(string key)
     {
-        await _database.KeyDeleteAsync(key);
+        try
+        {
+            return await _database.KeyDeleteAsync(key);
+        }
+        catch (RedisConnectionException ex)
+        {
+            Console.WriteLine($"Redis unavailable while deleting key '{key}': {ex.Message}");
+
+            return false;
+        }
     }
 }

@@ -10,7 +10,7 @@ var builder = WebApplication.CreateBuilder(args);
 string? redisConnection = builder.Configuration.GetConnectionString("Redis");
 
 builder.Services.AddSingleton<IConnectionMultiplexer>(
-    ConnectionMultiplexer.Connect(redisConnection!));
+    ConnectionMultiplexer.Connect(redisConnection + ",abortConnect=false"));
 
 builder.Services.AddSingleton<RedisCacheService>();
 builder.Services.AddScoped<ProductService>();
@@ -71,9 +71,16 @@ app.MapGet("/api/product/{id}", async (
     // --------------------------------------------------
     // 4. Store in Redis
     // --------------------------------------------------
-    await cache.SetAsync(cacheKey, product, TimeSpan.FromMinutes(5));
+    bool cacheStored = await cache.SetAsync(cacheKey, product, TimeSpan.FromMinutes(5));
 
-    Console.WriteLine("Product stored in Redis.");
+    if (cacheStored)
+    {
+        Console.WriteLine("Product stored in Redis.");
+    }
+    else
+    {
+        Console.WriteLine("Product could not be stored in Redis.");
+    }
 
     // --------------------------------------------------
     // 5. Return response
@@ -111,9 +118,17 @@ app.MapPut("/api/product/{id}", async (int id, Product updatedProduct, RedisCach
 
     string cacheKey = $"product:{id}";
 
+    bool cacheRemoved =
     await cache.RemoveAsync(cacheKey);
 
-    Console.WriteLine("Redis cache deleted.");
+    if (cacheRemoved)
+    {
+        Console.WriteLine("Redis cache deleted.");
+    }
+    else
+    {
+        Console.WriteLine("Redis cache could not be deleted.");
+    }
 
     // --------------------------------------------------
     // 3. Return updated product

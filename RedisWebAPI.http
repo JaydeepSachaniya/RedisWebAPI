@@ -11,6 +11,6 @@ Content-Type: application/json
 {
     "id": 1001,
     "name": "Product A",
-    "price": 300,
+    "price": 350,
     "isActive": true
 }
