@@ -1,3 +1,4 @@
+using System.Text.Json;
 using RedisWebAPI.Models;
 using RedisWebAPI.Services;
 using StackExchange.Redis;
@@ -20,6 +21,13 @@ builder.Services.AddScoped<ProductService>();
 // --------------------------------------------------
 var app = builder.Build();
 
+const string NotFoundCacheValue = "__NOT_FOUND__";
+
+// --------------------------------------------------
+// Cache Stampede Protection
+// --------------------------------------------------
+var productCacheLock = new SemaphoreSlim(1, 1);
+
 // --------------------------------------------------
 // Product API
 // --------------------------------------------------
@@ -31,9 +39,22 @@ app.MapGet("/api/product/{id}", async (
     string cacheKey = $"product:{id}";
 
     // --------------------------------------------------
-    // 1. Check Redis
+    // 1. First Redis check
     // --------------------------------------------------
-    Product? cachedProduct = await cache.GetAsync<Product>(cacheKey);
+    string? cachedValue = await cache.GetStringAsync(cacheKey);
+
+    if (cachedValue == NotFoundCacheValue)
+    {
+        Console.WriteLine("NEGATIVE CACHE HIT - PRODUCT NOT FOUND");
+        return Results.NotFound();
+    }
+
+    Product? cachedProduct = null;
+
+    if (cachedValue != null)
+    {
+        cachedProduct = JsonSerializer.Deserialize<Product>(cachedValue);
+    }
 
     if (cachedProduct != null)
     {
@@ -47,45 +68,100 @@ app.MapGet("/api/product/{id}", async (
     Console.WriteLine("CACHE MISS");
 
     // --------------------------------------------------
-    // 3. Simulate SQL Server
+    // 3. Acquire cache rebuild lock
     // --------------------------------------------------
-    // Console.WriteLine("Getting product from SQL Server...");
+    await productCacheLock.WaitAsync();
 
-    // await Task.Delay(1000);
-
-    // var product = new Product
-    // {
-    //     Id = id,
-    //     Name = "Product A",
-    //     Price = 250,
-    //     IsActive = true
-    // };
-    Console.WriteLine("Getting product from SQL Server...");
-
-    Product? product = await productService.GetProductAsync(id);
-
-    if (product == null)
+    try
     {
-        return Results.NotFound();
-    }
-    // --------------------------------------------------
-    // 4. Store in Redis
-    // --------------------------------------------------
-    bool cacheStored = await cache.SetAsync(cacheKey, product, TimeSpan.FromMinutes(5));
+        // --------------------------------------------------
+        // 4. Check Redis AGAIN
+        // --------------------------------------------------
+        string? cachedValueAfterLock = await cache.GetStringAsync(cacheKey);
 
-    if (cacheStored)
-    {
-        Console.WriteLine("Product stored in Redis.");
-    }
-    else
-    {
-        Console.WriteLine("Product could not be stored in Redis.");
-    }
+        if (cachedValueAfterLock == NotFoundCacheValue)
+        {
+            Console.WriteLine("NEGATIVE CACHE HIT AFTER WAITING FOR LOCK");
+            return Results.NotFound();
+        }
 
-    // --------------------------------------------------
-    // 5. Return response
-    // --------------------------------------------------
-    return Results.Ok(product);
+        cachedProduct = null;
+
+        if (cachedValueAfterLock != null)
+        {
+            cachedProduct = JsonSerializer.Deserialize<Product>(cachedValueAfterLock);
+        }
+
+        if (cachedProduct != null)
+        {
+            Console.WriteLine("CACHE HIT AFTER WAITING FOR LOCK");
+            return Results.Ok(cachedProduct);
+        }
+
+        // --------------------------------------------------
+        // 5. Get product from SQL Server
+        // --------------------------------------------------
+        Console.WriteLine("Getting product from SQL Server...");
+
+        // Simulate a slow database
+        //await Task.Delay(2000);
+
+        Product? product = await productService.GetProductAsync(id);
+
+        if (product == null)
+        {
+            // --------------------------------------------------
+            // Product does not exist.
+            // Store a short-lived negative cache entry.
+            // --------------------------------------------------
+            bool negativeCacheStored =
+                await cache.SetStringAsync(cacheKey, NotFoundCacheValue, TimeSpan.FromSeconds(30));
+
+            if (negativeCacheStored)
+            {
+                Console.WriteLine("Negative cache stored for 30 seconds.");
+            }
+            else
+            {
+                Console.WriteLine("Negative cache could not be stored.");
+            }
+
+            return Results.NotFound();
+        }
+
+        // --------------------------------------------------
+        // 6. Store product in Redis
+        // --------------------------------------------------
+        int cacheTtlSeconds = Random.Shared.Next(240, 361);
+
+        TimeSpan cacheExpiration = TimeSpan.FromSeconds(cacheTtlSeconds);
+
+        Console.WriteLine($"Cache TTL: {cacheTtlSeconds} seconds.");
+
+        // bool cacheStored = await cache.SetAsync(cacheKey, product, TimeSpan.FromMinutes(5));
+        bool cacheStored = await cache.SetAsync(cacheKey, product, cacheExpiration);
+
+        if (cacheStored)
+        {
+            Console.WriteLine("Product stored in Redis.");
+        }
+        else
+        {
+            Console.WriteLine("Product could not be stored in Redis.");
+        }
+
+        // --------------------------------------------------
+        // 7. Return response
+        // --------------------------------------------------
+        return Results.Ok(product);
+    }
+    finally
+    {
+        // --------------------------------------------------
+        // 8. Always release the lock
+        // --------------------------------------------------
+        productCacheLock.Release();
+    }
 });
 
 app.MapPut("/api/product/{id}", async (int id, Product updatedProduct, RedisCacheService cache, ProductService productService) =>
