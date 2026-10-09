@@ -14,3 +14,51 @@ Content-Type: application/json
     "price": 350,
     "isActive": true
 }
+
+### Create Product
+
+POST http://localhost:5289/api/product
+Content-Type: application/json
+
+{
+    "id": 2001,
+    "name": "Negative Cache Test Product",
+    "price": 450,
+    "isActive": true
+}
+
+### Create Product
+
+POST http://localhost:5289/api/product
+Content-Type: application/json
+
+{
+    "id": 2002,
+    "name": "Negative Cache Test Product 2",
+    "price": 550,
+    "isActive": true
+}
+
+### Create Product
+
+POST http://localhost:5289/api/product
+Content-Type: application/json
+
+{
+    "id": 2003,
+    "name": "Negative Cache Test Product 3",
+    "price": 650,
+    "isActive": true
+}
+
+### Create Product
+
+POST http://localhost:5289/api/product
+Content-Type: application/json
+
+{
+    "id": 2004,
+    "name": "Negative Cache Test Product 4",
+    "price": 750,
+    "isActive": true
+}

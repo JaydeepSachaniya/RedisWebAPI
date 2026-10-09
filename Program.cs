@@ -115,7 +115,7 @@ app.MapGet("/api/product/{id}", async (
             // Store a short-lived negative cache entry.
             // --------------------------------------------------
             bool negativeCacheStored =
-                await cache.SetStringAsync(cacheKey, NotFoundCacheValue, TimeSpan.FromSeconds(30));
+                await cache.SetStringAsync(cacheKey, NotFoundCacheValue, TimeSpan.FromSeconds(59));
 
             if (negativeCacheStored)
             {
@@ -211,6 +211,50 @@ app.MapPut("/api/product/{id}", async (int id, Product updatedProduct, RedisCach
     // --------------------------------------------------
 
     return Results.Ok(updatedProduct);
+});
+
+// --------------------------------------------------
+// Create Product API
+// --------------------------------------------------
+app.MapPost("/api/product", async (Product product, RedisCacheService cache,
+    ProductService productService) =>
+{
+    Console.WriteLine();
+    Console.WriteLine("CREATE PRODUCT");
+
+    // 1. Insert product into SQL Server
+    bool inserted = await productService.InsertProductAsync(product);
+
+    if (!inserted)
+    {
+        return Results.Problem(
+            "Product could not be created.",
+            statusCode: StatusCodes.Status500InternalServerError
+        );
+    }
+
+    Console.WriteLine("Product inserted into SQL Server.");
+
+    // 2. Remove any existing cache entry.
+    // This also removes a stale __NOT_FOUND__ entry.
+    string cacheKey = $"product:{product.Id}";
+
+    bool cacheRemoved = await cache.RemoveAsync(cacheKey);
+
+    if (cacheRemoved)
+    {
+        Console.WriteLine("Redis cache entry deleted.");
+    }
+    else
+    {
+        Console.WriteLine("Redis cache entry was not deleted or did not exist.");
+    }
+
+    // 3. Return the created product
+    return Results.Created(
+        $"/api/product/{product.Id}",
+        product
+    );
 });
 
 app.Run();

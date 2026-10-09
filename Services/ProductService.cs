@@ -74,4 +74,40 @@ public class ProductService
 
         return rowsAffected > 0;
     }
+
+    public async Task<bool> InsertProductAsync(Product product)
+    {
+        const string sql = """
+        INSERT INTO Products
+        (
+            Id,
+            Name,
+            Price,
+            IsActive
+        )
+        VALUES
+        (
+            @Id,
+            @Name,
+            @Price,
+            @IsActive
+        )
+        """;
+
+        await using var connection = 
+            new SqlConnection(_connectionString);
+
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(sql, connection);
+
+        command.Parameters.AddWithValue("@Id", product.Id);
+        command.Parameters.AddWithValue("@Name", product.Name);
+        command.Parameters.AddWithValue("@Price", product.Price);
+        command.Parameters.AddWithValue("@IsActive", product.IsActive);
+
+        int rowsAffected = await command.ExecuteNonQueryAsync();
+
+        return rowsAffected > 0;
+    }
 }
