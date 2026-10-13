@@ -39,26 +39,55 @@ Content-Type: application/json
     "isActive": true
 }
 
-### Create Product
 
+### Insert a new product
 POST http://localhost:5289/api/product
 Content-Type: application/json
 
 {
-    "id": 2003,
-    "name": "Negative Cache Test Product 3",
-    "price": 650,
-    "isActive": true
+  "id": 2001,
+  "name": "Bloom Filter Test Product",
+  "price": 499.99,
+  "isActive": true
 }
 
-### Create Product
 
+### Insert a new product
 POST http://localhost:5289/api/product
 Content-Type: application/json
 
 {
-    "id": 2004,
-    "name": "Negative Cache Test Product 4",
-    "price": 750,
-    "isActive": true
+  "id": 3001,
+  "name": "Bloom Filter Test Product",
+  "price": 499.99,
+  "isActive": true
 }
+
+### Insert a new product
+POST http://localhost:5289/api/product
+Content-Type: application/json
+
+{
+  "id": 4001,
+  "name": "Bloom Filter Test Product",
+  "price": 499.99,
+  "isActive": true
+}
+
+### Delete product 4001
+DELETE http://localhost:5289/api/product/4001
+
+
+### Create product 5001
+POST http://localhost:5289/api/product
+Content-Type: application/json
+
+{
+  "id": 5001,
+  "name": "Counting Bloom Filter Test Product",
+  "price": 599.99,
+  "isActive": true
+}
+
+### Delete product 5001
+DELETE http://localhost:5289/api/product/5001

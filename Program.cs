@@ -10,17 +10,62 @@ var builder = WebApplication.CreateBuilder(args);
 // --------------------------------------------------
 string? redisConnection = builder.Configuration.GetConnectionString("Redis");
 
+// --------------------------------------------------
+// Add services to the container.
+// --------------------------------------------------
 builder.Services.AddSingleton<IConnectionMultiplexer>(
     ConnectionMultiplexer.Connect(redisConnection + ",abortConnect=false"));
 
+// --------------------------------------------------
+// Add custom services
+// --------------------------------------------------
 builder.Services.AddSingleton<RedisCacheService>();
 builder.Services.AddScoped<ProductService>();
+
+//--------------------------------------------------
+// Bloom Filter Configuration
+//--------------------------------------------------
+builder.Services.AddSingleton<BloomFilter>();
+builder.Services.AddSingleton<CountingBloomFilter>();
 
 // --------------------------------------------------
 // Build Application
 // --------------------------------------------------
 var app = builder.Build();
 
+// --------------------------------------------------
+// Initialize Bloom Filter with Product IDs
+// --------------------------------------------------
+using (var scope = app.Services.CreateScope())
+{
+    var productService = scope.ServiceProvider
+        .GetRequiredService<ProductService>();
+
+    var bloomFilter = scope.ServiceProvider
+        .GetRequiredService<BloomFilter>();
+
+    var productIds = await productService.GetAllProductIdsAsync();
+
+    foreach (int productId in productIds)
+    {
+        bloomFilter.Add(productId.ToString());
+    }
+
+    var countingBloomFilter = scope.ServiceProvider
+    .GetRequiredService<CountingBloomFilter>();
+
+    foreach (int productId in productIds)
+    {
+        countingBloomFilter.Add(productId.ToString());
+    }
+    Console.WriteLine($"Bloom Filter initialized with {productIds.Count} product IDs.");
+
+    Console.WriteLine($"Counting Bloom Filter initialized with {productIds.Count} product IDs.");
+}
+
+// --------------------------------------------------
+// Negative Cache Value
+// --------------------------------------------------
 const string NotFoundCacheValue = "__NOT_FOUND__";
 
 // --------------------------------------------------
@@ -216,8 +261,13 @@ app.MapPut("/api/product/{id}", async (int id, Product updatedProduct, RedisCach
 // --------------------------------------------------
 // Create Product API
 // --------------------------------------------------
-app.MapPost("/api/product", async (Product product, RedisCacheService cache,
-    ProductService productService) =>
+app.MapPost("/api/product", async (
+    Product product,
+    RedisCacheService cache,
+    ProductService productService,
+    BloomFilter bloomFilter,
+    CountingBloomFilter countingBloomFilter
+    ) =>
 {
     Console.WriteLine();
     Console.WriteLine("CREATE PRODUCT");
@@ -234,6 +284,14 @@ app.MapPost("/api/product", async (Product product, RedisCacheService cache,
     }
 
     Console.WriteLine("Product inserted into SQL Server.");
+
+    bloomFilter.Add(product.Id.ToString());
+
+    Console.WriteLine($"Bloom Filter updated with new product ID: {product.Id}");
+
+    countingBloomFilter.Add(product.Id.ToString());
+
+    Console.WriteLine($"Counting Bloom Filter updated with new product ID: {product.Id}");
 
     // 2. Remove any existing cache entry.
     // This also removes a stale __NOT_FOUND__ entry.
@@ -255,6 +313,168 @@ app.MapPost("/api/product", async (Product product, RedisCacheService cache,
         $"/api/product/{product.Id}",
         product
     );
+});
+
+// --------------------------------------------------
+// Bloom Filter Test API
+// --------------------------------------------------
+app.MapGet("/api/bloom-test/{id}", (int id, BloomFilter bloomFilter) =>
+{
+    string productId = id.ToString();
+
+    bool mightContain = bloomFilter.MightContain(productId);
+
+    return Results.Ok(new
+    {
+        ProductId = id,
+        MightContain = mightContain,
+        Message = mightContain
+            ? "Possibly present. Check Redis or SQL Server."
+            : "Definitely absent from this filter."
+    });
+});
+
+// var bloomFilter = app.Services.GetRequiredService<BloomFilter>();
+
+// bloomFilter.Add("1001");
+// bloomFilter.Add("1002");
+// bloomFilter.Add("1003");
+// bloomFilter.Add("1004");
+
+//--------------------------------------------------
+// Bloom Filter False Positive Rate Test
+//--------------------------------------------------
+app.MapGet("/api/bloom-test/false-positives", (BloomFilter bloomFilter) =>
+{
+    int totalTested = 100_000;
+    int possiblePresent = 0;
+
+    for (int i = 0; i < totalTested; i++)
+    {
+        string id = $"never-added-{i}";
+
+        if (bloomFilter.MightContain(id))
+        {
+            possiblePresent++;
+        }
+    }
+
+    return Results.Ok(new
+    {
+        TotalTested = totalTested,
+        PossiblePresent = possiblePresent,
+        DefinitelyAbsent = totalTested - possiblePresent,
+        FalsePositiveRate =
+            Math.Round(
+                (double)possiblePresent / totalTested * 100,
+                4)
+    });
+});
+
+// --------------------------------------------------
+// Delete Product API
+// --------------------------------------------------
+app.MapDelete("/api/product/{id}", async (
+    int id,
+    ProductService productService,
+    RedisCacheService cache,
+    CountingBloomFilter countingBloomFilter) =>
+{
+    Console.WriteLine();
+    Console.WriteLine("DELETE PRODUCT");
+
+    // 1. Delete the product from SQL Server.
+    bool deleted = await productService.DeleteProductAsync(id);
+
+    if (!deleted)
+    {
+        return Results.NotFound(new
+        {
+            Message = $"Product with ID {id} was not found."
+        });
+    }
+
+    Console.WriteLine($"Product {id} deleted from SQL Server.");
+
+    bool removedFromCountingBloomFilter =
+    countingBloomFilter.Remove(id.ToString());
+
+    if (removedFromCountingBloomFilter)
+    {
+        Console.WriteLine($"Product {id} removed from Counting Bloom Filter.");
+    }
+    else
+    {
+        Console.WriteLine($"Product {id} was not found in Counting Bloom Filter.");
+    }
+
+    // 2. Remove the product from Redis cache.
+    string cacheKey = $"product:{id}";
+    bool cacheRemoved = await cache.RemoveAsync(cacheKey);
+
+    if (cacheRemoved)
+    {
+        Console.WriteLine("Redis cache entry deleted.");
+    }
+    else
+    {
+        Console.WriteLine("Redis cache entry was not deleted or did not exist.");
+    }
+
+    // 3. Do not modify the standard Bloom Filter.
+    Console.WriteLine($"Product {id} remains in the Bloom Filter.");
+
+    return Results.Ok(new
+    {
+        ProductId = id,
+        Message = "Product deleted successfully."
+    });
+});
+
+//--------------------------------------------------
+// Counting Bloom Filter Test API
+// Temporary endpoint to demonstrate Counting Bloom Filter functionality.
+//--------------------------------------------------
+
+app.MapGet("/api/counting-bloom-test", (
+    CountingBloomFilter filter) =>
+{
+    filter.Add("1001");
+    filter.Add("1002");
+
+    bool beforeRemove1001 = filter.MightContain("1001");
+
+    bool firstRemoval = filter.Remove("1001");
+    bool secondRemoval = filter.Remove("1001");
+
+    bool invalidRemoval = filter.Remove("9999");
+
+    return Results.Ok(new
+    {
+        BeforeRemove1001 = beforeRemove1001,
+        FirstRemoval = firstRemoval,
+        SecondRemoval = secondRemoval,
+        InvalidRemoval = invalidRemoval,
+        AfterRemove1001 = filter.MightContain("1001"),
+        AfterRemove1002 = filter.MightContain("1002")
+    });
+});
+
+
+app.MapGet("/api/counting-bloom-check/{id}", (
+    int id,
+    CountingBloomFilter filter) =>
+{
+    bool mightContain = filter.MightContain(id.ToString());
+
+    return Results.Ok(new
+    {
+        ProductId = id,
+        MightContain = mightContain,
+        Message = mightContain
+            ? "Possibly present."
+            : "Definitely absent from the filter."
+    });
 });
 
 app.Run();

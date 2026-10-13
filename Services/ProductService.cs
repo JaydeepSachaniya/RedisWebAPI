@@ -94,7 +94,7 @@ public class ProductService
         )
         """;
 
-        await using var connection = 
+        await using var connection =
             new SqlConnection(_connectionString);
 
         await connection.OpenAsync();
@@ -110,4 +110,43 @@ public class ProductService
 
         return rowsAffected > 0;
     }
+
+
+    public async Task<List<int>> GetAllProductIdsAsync()
+    {
+        var productIds = new List<int>();
+
+        using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        const string query = "SELECT Id FROM Products";
+
+        using var command = new SqlCommand(query, connection);
+        using var reader = await command.ExecuteReaderAsync();
+
+        while (await reader.ReadAsync())
+        {
+            productIds.Add(reader.GetInt32(0));
+        }
+
+        return productIds;
+    }
+
+
+    public async Task<bool> DeleteProductAsync(int id)
+    {
+        using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        const string query = "DELETE FROM Products WHERE Id = @Id";
+
+        using var command = new SqlCommand(query, connection);
+
+        command.Parameters.Add("@Id", System.Data.SqlDbType.Int).Value = id;
+
+        int rowsAffected = await command.ExecuteNonQueryAsync();
+
+        return rowsAffected > 0;
+    }
+
 }
