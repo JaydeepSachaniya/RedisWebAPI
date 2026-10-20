@@ -106,9 +106,16 @@ public class ProductService
         command.Parameters.AddWithValue("@Price", product.Price);
         command.Parameters.AddWithValue("@IsActive", product.IsActive);
 
-        int rowsAffected = await command.ExecuteNonQueryAsync();
-
-        return rowsAffected > 0;
+        try
+        {
+            int rowsAffected = await command.ExecuteNonQueryAsync();
+            return rowsAffected > 0;
+        }
+        catch (SqlException ex) when (ex.Number == 2627 || ex.Number == 2601)
+        {
+            Console.WriteLine($"Product ID {product.Id} already exists in SQL Server.");
+            return false;
+        }
     }
 
 

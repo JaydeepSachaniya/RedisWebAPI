@@ -26,9 +26,7 @@ public sealed class CountingBloomFilter
     //--------------------------------------------------
     // Constructor
     //--------------------------------------------------
-    public CountingBloomFilter(
-        int counterCount = 1024,
-        int hashCount = 4)
+    public CountingBloomFilter(int counterCount = 1024, int hashCount = 4)
     {
         if (counterCount <= 0)
             throw new ArgumentOutOfRangeException(nameof(counterCount));
@@ -47,18 +45,20 @@ public sealed class CountingBloomFilter
 
     // Adds an item to the Counting Bloom Filter.
     // If the item is already present, it will not be added again.    
-    public void Add(string value)
+    public bool Add(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
 
         // Prevent adding the same value more than once.
         if (!_addedValues.Add(value))
-            return;
+            return false;
 
         foreach (int index in GetIndexes(value))
         {
             _counters[index]++;
         }
+
+        return true;
     }
 
     // Checks if an item might be in the Counting Bloom Filter.
@@ -101,6 +101,8 @@ public sealed class CountingBloomFilter
 
     //--------------------------------------------------
     // Private Methods
+    // Generates the indexes for the specified value using double hashing.
+    // This method is used internally by the Add, MightContain, and Remove methods to determine which counters to increment, check, or decrement.
     //--------------------------------------------------
     private IEnumerable<int> GetIndexes(string value)
     {
@@ -117,6 +119,28 @@ public sealed class CountingBloomFilter
 
             yield return (int)(
                 combinedHash % (ulong)_counterCount);
+        }
+    }
+
+    //--------------------------------------------------
+    // Clears the Counting Bloom Filter by resetting all counters to zero.
+    //--------------------------------------------------
+    public void Clear()
+    {
+        Array.Clear(_counters, 0, _counters.Length);
+        _addedValues.Clear();
+    }
+
+    //--------------------------------------------------
+    // Rebuilds the Counting Bloom Filter with a new set of product IDs.
+    //--------------------------------------------------
+    public void Rebuild(IEnumerable<int> productIds)
+    {
+        Clear();
+
+        foreach (int productId in productIds)
+        {
+            Add(productId.ToString());
         }
     }
 }

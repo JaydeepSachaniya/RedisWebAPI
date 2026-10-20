@@ -277,10 +277,10 @@ app.MapPost("/api/product", async (
 
     if (!inserted)
     {
-        return Results.Problem(
-            "Product could not be created.",
-            statusCode: StatusCodes.Status500InternalServerError
-        );
+        return Results.Conflict(new
+        {
+            Message = $"Product with ID {product.Id} already exists."
+        });
     }
 
     Console.WriteLine("Product inserted into SQL Server.");
@@ -289,9 +289,16 @@ app.MapPost("/api/product", async (
 
     Console.WriteLine($"Bloom Filter updated with new product ID: {product.Id}");
 
-    countingBloomFilter.Add(product.Id.ToString());
+    bool countingBloomFilterUpdated = countingBloomFilter.Add(product.Id.ToString());
 
-    Console.WriteLine($"Counting Bloom Filter updated with new product ID: {product.Id}");
+    if (countingBloomFilterUpdated)
+    {
+        Console.WriteLine($"Counting Bloom Filter updated with new product ID: {product.Id}");
+    }
+    else
+    {
+        Console.WriteLine($"Product ID {product.Id} was already present in Counting Bloom Filter.");
+    }
 
     // 2. Remove any existing cache entry.
     // This also removes a stale __NOT_FOUND__ entry.
@@ -460,9 +467,10 @@ app.MapGet("/api/counting-bloom-test", (
     });
 });
 
-
-app.MapGet("/api/counting-bloom-check/{id}", (
-    int id,
+//--------------------------------------------------
+// Counting Bloom Filter Check API
+//--------------------------------------------------
+app.MapGet("/api/counting-bloom-check/{id}", (int id,
     CountingBloomFilter filter) =>
 {
     bool mightContain = filter.MightContain(id.ToString());
@@ -474,6 +482,30 @@ app.MapGet("/api/counting-bloom-check/{id}", (
         Message = mightContain
             ? "Possibly present."
             : "Definitely absent from the filter."
+    });
+});
+
+//--------------------------------------------------
+// Counting Bloom Filter Rebuild API
+//--------------------------------------------------
+app.MapPost("/api/counting-bloom-rebuild", async (CountingBloomFilter countingBloomFilter,
+    ProductService productService) =>
+{
+    Console.WriteLine();
+    Console.WriteLine("REBUILD COUNTING BLOOM FILTER");
+
+    // 1. Get the current Product IDs from SQL Server.
+    var productIds = await productService.GetAllProductIdsAsync();
+
+    // 2. Rebuild the Counting Bloom Filter.
+    countingBloomFilter.Rebuild(productIds);
+
+    Console.WriteLine($"Counting Bloom Filter rebuilt with {productIds.Count} product IDs.");
+
+    return Results.Ok(new
+    {
+        Message = "Counting Bloom Filter rebuilt successfully.",
+        ProductCount = productIds.Count
     });
 });
 

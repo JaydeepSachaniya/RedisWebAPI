@@ -91,3 +91,17 @@ Content-Type: application/json
 
 ### Delete product 5001
 DELETE http://localhost:5289/api/product/5001
+
+### Create product 6001
+POST http://localhost:5289/api/product
+Content-Type: application/json
+
+{
+  "id": 6001,
+  "name": "Consistency Test Product",
+  "price": 699.99,
+  "isActive": true
+}
+
+### Rebuild Counting Bloom Filter
+POST http://localhost:5289/api/counting-bloom-rebuild
