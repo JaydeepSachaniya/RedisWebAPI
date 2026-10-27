@@ -23,6 +23,9 @@ public sealed class CountingBloomFilter
     // This HashSet is used to track added values for testing purposes.
     private readonly HashSet<string> _addedValues = new();
 
+    // This lock object is used to synchronize access to the Counting Bloom Filter.
+    private readonly object _lock = new();
+
     //--------------------------------------------------
     // Constructor
     //--------------------------------------------------
@@ -49,16 +52,19 @@ public sealed class CountingBloomFilter
     {
         ArgumentNullException.ThrowIfNull(value);
 
-        // Prevent adding the same value more than once.
-        if (!_addedValues.Add(value))
-            return false;
-
-        foreach (int index in GetIndexes(value))
+        lock (_lock)
         {
-            _counters[index]++;
-        }
+            // Prevent adding the same value more than once.
+            if (!_addedValues.Add(value))
+                return false;
 
-        return true;
+            foreach (int index in GetIndexes(value))
+            {
+                _counters[index]++;
+            }
+
+            return true;
+        }
     }
 
     // Checks if an item might be in the Counting Bloom Filter.
@@ -69,13 +75,17 @@ public sealed class CountingBloomFilter
     // The false positive rate can be controlled by adjusting the number of counters and hash functions used in the filter.
     public bool MightContain(string value)
     {
-        foreach (int index in GetIndexes(value))
-        {
-            if (_counters[index] == 0)
-                return false;
-        }
+        ArgumentNullException.ThrowIfNull(value);
 
-        return true;
+        lock (_lock)
+        {
+            foreach (int index in GetIndexes(value))
+            {
+                if (_counters[index] <= 0)
+                    return false;
+            }
+            return true;
+        }
     }
 
     // Removes an item from the Counting Bloom Filter.
@@ -87,16 +97,21 @@ public sealed class CountingBloomFilter
     {
         ArgumentNullException.ThrowIfNull(value);
 
-        // Only remove values that were previously added.
-        if (!_addedValues.Remove(value))
-            return false;
-
-        foreach (int index in GetIndexes(value))
+        lock (_lock)
         {
-            _counters[index]--;
-        }
+            if (!_addedValues.Remove(value))
+                return false;
 
-        return true;
+            foreach (int index in GetIndexes(value))
+            {
+                if (_counters[index] > 0)
+                {
+                    _counters[index]--;
+                }
+            }
+
+            return true;
+        }
     }
 
     //--------------------------------------------------
@@ -127,8 +142,11 @@ public sealed class CountingBloomFilter
     //--------------------------------------------------
     public void Clear()
     {
-        Array.Clear(_counters, 0, _counters.Length);
-        _addedValues.Clear();
+        lock (_lock)
+        {
+            Array.Clear(_counters, 0, _counters.Length);
+            _addedValues.Clear();
+        }
     }
 
     //--------------------------------------------------
@@ -136,11 +154,25 @@ public sealed class CountingBloomFilter
     //--------------------------------------------------
     public void Rebuild(IEnumerable<int> productIds)
     {
-        Clear();
+        ArgumentNullException.ThrowIfNull(productIds);
 
-        foreach (int productId in productIds)
+        lock (_lock)
         {
-            Add(productId.ToString());
+            Array.Clear(_counters, 0, _counters.Length);
+            _addedValues.Clear();
+
+            foreach (int productId in productIds)
+            {
+                string value = productId.ToString();
+
+                if (!_addedValues.Add(value))
+                    continue;
+
+                foreach (int index in GetIndexes(value))
+                {
+                    _counters[index]++;
+                }
+            }
         }
     }
 }

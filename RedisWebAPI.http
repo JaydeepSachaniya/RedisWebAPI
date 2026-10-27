@@ -105,3 +105,12 @@ Content-Type: application/json
 
 ### Rebuild Counting Bloom Filter
 POST http://localhost:5289/api/counting-bloom-rebuild
+
+### Concurrent Counting Bloom Filter Test
+POST http://localhost:5289/api/counting-bloom-concurrent-test
+
+### Concurrent Counting Bloom Filter Remove Test
+POST http://localhost:5289/api/counting-bloom-concurrent-remove-test
+
+### Counting Bloom Filter Rebuild Test
+POST http://localhost:5289/api/counting-bloom-rebuild-test

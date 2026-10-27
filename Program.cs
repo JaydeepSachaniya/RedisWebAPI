@@ -509,4 +509,120 @@ app.MapPost("/api/counting-bloom-rebuild", async (CountingBloomFilter countingBl
     });
 });
 
+app.MapPost("/api/counting-bloom-concurrent-test", async (
+    CountingBloomFilter countingBloomFilter) =>
+{
+    const int startId = 7001;
+    const int totalProducts = 20;
+
+    Console.WriteLine();
+    Console.WriteLine("CONCURRENT ADD TEST");
+
+    // Add 20 different product IDs concurrently.
+    var addTasks = Enumerable.Range(startId, totalProducts)
+        .Select(id => Task.Run(() =>
+            countingBloomFilter.Add(id.ToString())))
+        .ToArray();
+
+    bool[] addResults = await Task.WhenAll(addTasks);
+
+    int successfulAdds = addResults.Count(x => x);
+
+    Console.WriteLine($"Concurrent Add completed. Successful adds: {successfulAdds}");
+
+    // Verify all 20 IDs.
+    var verificationTasks = Enumerable.Range(startId, totalProducts)
+        .Select(id => Task.Run(() =>
+            countingBloomFilter.MightContain(id.ToString())))
+        .ToArray();
+
+    bool[] verificationResults = await Task.WhenAll(verificationTasks);
+
+    int presentCount = verificationResults.Count(x => x);
+
+    Console.WriteLine($"Verification completed. IDs detected: {presentCount}");
+
+    return Results.Ok(new
+    {
+        totalTested = totalProducts,
+        successfulAdds,
+        detectedAfterAdd = presentCount
+    });
+});
+
+app.MapPost("/api/counting-bloom-concurrent-remove-test", async (
+    CountingBloomFilter countingBloomFilter) =>
+{
+    const int startId = 7001;
+    const int totalProducts = 20;
+
+    Console.WriteLine();
+    Console.WriteLine("CONCURRENT REMOVE TEST");
+
+    // Remove 20 product IDs concurrently.
+    var removeTasks = Enumerable.Range(startId, totalProducts)
+        .Select(id => Task.Run(() =>
+            countingBloomFilter.Remove(id.ToString())))
+        .ToArray();
+
+    bool[] removeResults = await Task.WhenAll(removeTasks);
+
+    int successfulRemoves = removeResults.Count(x => x);
+
+    Console.WriteLine(
+        $"Concurrent Remove completed. Successful removes: {successfulRemoves}");
+
+    // Verify all 20 IDs.
+    var verificationTasks = Enumerable.Range(startId, totalProducts)
+        .Select(id => Task.Run(() =>
+            countingBloomFilter.MightContain(id.ToString())))
+        .ToArray();
+
+    bool[] verificationResults = await Task.WhenAll(verificationTasks);
+
+    int stillPresentCount = verificationResults.Count(x => x);
+
+    Console.WriteLine(
+        $"Verification completed. IDs still detected: {stillPresentCount}");
+
+    return Results.Ok(new
+    {
+        totalTested = totalProducts,
+        successfulRemoves,
+        stillPresentAfterRemove = stillPresentCount
+    });
+});
+
+app.MapPost("/api/counting-bloom-rebuild-test", async (
+    CountingBloomFilter countingBloomFilter) =>
+{
+    Console.WriteLine();
+    Console.WriteLine("CONCURRENT REBUILD TEST");
+
+    var productIdSets = new[]
+    {
+        new[] { 8001, 8002, 8003, 8004, 8005 },
+        new[] { 9001, 9002, 9003, 9004, 9005 },
+        new[] { 10001, 10002, 10003, 10004, 10005 }
+    };
+
+    var rebuildTasks = productIdSets.Select(productIds =>
+        Task.Run(() =>
+        {
+            countingBloomFilter.Rebuild(productIds);
+            return productIds;
+        })
+    ).ToArray();
+
+    var results = await Task.WhenAll(rebuildTasks);
+
+    Console.WriteLine($"Concurrent rebuild operations completed: {results.Length}");
+
+    return Results.Ok(new
+    {
+        rebuildOperations = results.Length,
+        message = "Concurrent rebuild test completed successfully."
+    });
+});
+
 app.Run();
