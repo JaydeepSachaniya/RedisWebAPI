@@ -29,9 +29,22 @@ builder.Services.AddSingleton<BloomFilter>();
 builder.Services.AddSingleton<CountingBloomFilter>();
 
 // --------------------------------------------------
+// Add ProductChangePublisher and ProductChangeSubscriber
+// --------------------------------------------------
+builder.Services.AddSingleton<ProductChangePublisher>();
+builder.Services.AddSingleton<ProductChangeSubscriber>();
+
+// --------------------------------------------------
 // Build Application
 // --------------------------------------------------
 var app = builder.Build();
+
+// --------------------------------------------------
+// Start ProductChangeSubscriber
+// --------------------------------------------------
+var productChangeSubscriber = app.Services.GetRequiredService<ProductChangeSubscriber>();
+
+await productChangeSubscriber.StartAsync();
 
 // --------------------------------------------------
 // Initialize Bloom Filter with Product IDs
@@ -266,7 +279,8 @@ app.MapPost("/api/product", async (
     RedisCacheService cache,
     ProductService productService,
     BloomFilter bloomFilter,
-    CountingBloomFilter countingBloomFilter
+    CountingBloomFilter countingBloomFilter,
+    ProductChangePublisher publisher
     ) =>
 {
     Console.WriteLine();
@@ -300,7 +314,16 @@ app.MapPost("/api/product", async (
         Console.WriteLine($"Product ID {product.Id} was already present in Counting Bloom Filter.");
     }
 
-    // 2. Remove any existing cache entry.
+    // 2. Publish product-created event to Redis Pub/Sub.
+    var changeMessage = new ProductChangeMessage
+    {
+        ProductId = product.Id,
+        Action = "created"
+    };
+
+    await publisher.PublishAsync(changeMessage);
+
+    // 3. Remove any existing cache entry.
     // This also removes a stale __NOT_FOUND__ entry.
     string cacheKey = $"product:{product.Id}";
 
@@ -315,7 +338,7 @@ app.MapPost("/api/product", async (
         Console.WriteLine("Redis cache entry was not deleted or did not exist.");
     }
 
-    // 3. Return the created product
+    // 4. Return the created product
     return Results.Created(
         $"/api/product/{product.Id}",
         product
@@ -378,6 +401,7 @@ app.MapGet("/api/bloom-test/false-positives", (BloomFilter bloomFilter) =>
     });
 });
 
+
 // --------------------------------------------------
 // Delete Product API
 // --------------------------------------------------
@@ -385,7 +409,8 @@ app.MapDelete("/api/product/{id}", async (
     int id,
     ProductService productService,
     RedisCacheService cache,
-    CountingBloomFilter countingBloomFilter) =>
+    CountingBloomFilter countingBloomFilter,
+    ProductChangePublisher publisher) =>
 {
     Console.WriteLine();
     Console.WriteLine("DELETE PRODUCT");
@@ -403,8 +428,8 @@ app.MapDelete("/api/product/{id}", async (
 
     Console.WriteLine($"Product {id} deleted from SQL Server.");
 
-    bool removedFromCountingBloomFilter =
-    countingBloomFilter.Remove(id.ToString());
+    // 2. Remove from local Counting Bloom Filter.
+    bool removedFromCountingBloomFilter = countingBloomFilter.Remove(id.ToString());
 
     if (removedFromCountingBloomFilter)
     {
@@ -415,8 +440,18 @@ app.MapDelete("/api/product/{id}", async (
         Console.WriteLine($"Product {id} was not found in Counting Bloom Filter.");
     }
 
-    // 2. Remove the product from Redis cache.
+    // 3. Publish product-deleted event.
+    var changeMessage = new ProductChangeMessage
+    {
+        ProductId = id,
+        Action = "deleted"
+    };
+
+    await publisher.PublishAsync(changeMessage);
+
+    // 4. Remove product from Redis cache.
     string cacheKey = $"product:{id}";
+
     bool cacheRemoved = await cache.RemoveAsync(cacheKey);
 
     if (cacheRemoved)
@@ -428,8 +463,8 @@ app.MapDelete("/api/product/{id}", async (
         Console.WriteLine("Redis cache entry was not deleted or did not exist.");
     }
 
-    // 3. Do not modify the standard Bloom Filter.
-    Console.WriteLine($"Product {id} remains in the Bloom Filter.");
+    // 5. Standard Bloom Filter cannot remove individual items.
+    Console.WriteLine($"Product {id} remains in the standard Bloom Filter.");
 
     return Results.Ok(new
     {
@@ -622,6 +657,27 @@ app.MapPost("/api/counting-bloom-rebuild-test", async (
     {
         rebuildOperations = results.Length,
         message = "Concurrent rebuild test completed successfully."
+    });
+});
+
+app.MapPost("/api/pubsub-test/{productId:int}/{action}", async (
+    int productId,
+    string action,
+    ProductChangePublisher publisher) =>
+{
+    var message = new ProductChangeMessage
+    {
+        ProductId = productId,
+        Action = action
+    };
+
+    await publisher.PublishAsync(message);
+
+    return Results.Ok(new
+    {
+        message = "Product change message published successfully.",
+        productId,
+        action
     });
 });
 

@@ -114,3 +114,92 @@ POST http://localhost:5289/api/counting-bloom-concurrent-remove-test
 
 ### Counting Bloom Filter Rebuild Test
 POST http://localhost:5289/api/counting-bloom-rebuild-test
+
+### Redis Pub/Sub Test
+POST http://localhost:5289/api/pubsub-test/9001/created
+
+### Redis Pub/Sub Delete Test
+POST http://localhost:5289/api/pubsub-test/9001/deleted
+
+### Redis Pub/Sub Get Test
+GET http://localhost:5289/api/counting-bloom-check/9001
+
+### Redis Pub/Sub update Test
+POST http://localhost:5289/api/pubsub-test/9001/updated
+
+#### Redis Pub/Sub Integration Test
+POST http://localhost:5289/api/product
+Content-Type: application/json
+
+{
+  "id": 7001,
+  "name": "PubSub Integration Test Product",
+  "price": 799.99,
+  "isActive": true
+}
+
+#### Redis Pub/Sub Integration Test - Check Counting Bloom Filter
+GET http://localhost:5289/api/counting-bloom-check/7001
+
+#### Redis Pub/Sub Integration Test - Delete Product
+DELETE http://localhost:5289/api/product/7001
+
+### Instanse 1
+GET http://localhost:5289/api/counting-bloom-check/6001
+
+### Instanse 2
+GET http://localhost:5290/api/counting-bloom-check/6001
+
+### Instanse 1 Post request
+POST http://localhost:5289/api/product
+Content-Type: application/json
+
+{
+    "id": 11001,
+    "name": "Distributed PubSub Test Product",
+    "price": 999.99,
+    "isActive": true
+}
+
+### Instanse - 2
+GET http://localhost:5290/api/counting-bloom-check/11001
+
+### Instanse -1 delete
+DELETE http://localhost:5289/api/product/11001
+
+#### Instanse - 2
+GET http://localhost:5290/api/counting-bloom-check/11001
+
+### Create product 12001 from instace 1
+POST http://localhost:5289/api/product
+Content-Type: application/json
+
+{
+    "id": 12001,
+    "name": "Missed PubSub Message Test Product",
+    "price": 1299.99,
+    "isActive": true
+}
+
+### Instanse - 2 Get Product 12001
+GET http://localhost:5290/api/counting-bloom-check/12001
+
+###
+GET http://localhost:5289/api/counting-bloom-check/12001
+
+###
+GET http://localhost:5290/api/counting-bloom-check/12001
+
+###
+POST http://localhost:5289/api/product
+Content-Type: application/json
+
+{
+    "id": 13001,
+    "name": "Redis Reconnection Test Product",
+    "price": 1499.99,
+    "isActive": true
+}
+
+###
+GET http://localhost:5290/api/counting-bloom-check/13001
