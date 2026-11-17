@@ -203,3 +203,21 @@ Content-Type: application/json
 
 ###
 GET http://localhost:5290/api/counting-bloom-check/13001
+
+///---------------------------------------------------------------------
+### Publish Redis Stream Message
+POST http://localhost:5289/api/stream-publish/16001/created
+
+### Process Redis Stream Messages
+POST http://localhost:5289/api/stream-process/worker-1
+
+### Verify Counting Bloom Filter
+GET http://localhost:5289/api/counting-bloom-check/16001
+
+#### Publish Redis Stream Message
+POST http://localhost:5289/api/stream-process/worker-1
+
+///----------------------------------------------------------------------
+
+### Publish Redis Stream Message
+POST http://localhost:5289/api/stream-publish/17001/created

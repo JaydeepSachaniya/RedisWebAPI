@@ -35,9 +35,24 @@ builder.Services.AddSingleton<ProductChangePublisher>();
 builder.Services.AddSingleton<ProductChangeSubscriber>();
 
 // --------------------------------------------------
+// Add Redis Stream Publisher and Consumer
+// --------------------------------------------------
+builder.Services.AddSingleton<RedisStreamPublisher>();
+builder.Services.AddSingleton<RedisStreamConsumer>();
+
+//--------------------------------------------------
+// Add Redis Stream Background Service
+//--------------------------------------------------
+builder.Services.AddHostedService<RedisStreamBackgroundService>();
+// --------------------------------------------------
 // Build Application
 // --------------------------------------------------
 var app = builder.Build();
+
+// Initialize Redis Stream Consumer Group
+var redisStreamConsumer = app.Services.GetRequiredService<RedisStreamConsumer>();
+
+await redisStreamConsumer.InitializeAsync();
 
 // --------------------------------------------------
 // Start ProductChangeSubscriber
@@ -680,5 +695,52 @@ app.MapPost("/api/pubsub-test/{productId:int}/{action}", async (
         action
     });
 });
+
+
+//
+// Redis Stream - Publish Test
+//
+app.MapPost("/api/stream-publish/{productId:int}/{action}",
+    async (
+        int productId,
+        string action,
+        RedisStreamPublisher publisher) =>
+    {
+        if (!action.Equals("created", StringComparison.OrdinalIgnoreCase)
+            && !action.Equals("deleted", StringComparison.OrdinalIgnoreCase))
+        {
+            return Results.BadRequest(
+                new { message = "Action must be created or deleted." });
+        }
+
+        var messageId = await publisher.PublishAsync(
+            productId,
+            action);
+
+        return Results.Ok(new
+        {
+            ProductId = productId,
+            Action = action,
+            MessageId = messageId.ToString()
+        });
+    });
+
+//
+// Redis Stream - Process Test
+//
+app.MapPost("/api/stream-process/{consumerName}",
+    async (
+        string consumerName,
+        RedisStreamConsumer consumer) =>
+    {
+        int processedCount =
+            await consumer.ProcessMessagesAsync(consumerName);
+
+        return Results.Ok(new
+        {
+            Consumer = consumerName,
+            ProcessedCount = processedCount
+        });
+    });
 
 app.Run();
