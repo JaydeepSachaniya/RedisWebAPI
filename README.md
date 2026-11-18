@@ -1,172 +1,571 @@
-# RedisWebAPI
+# RedisWebAPI — Redis Learning with .NET 10 and SQL Server
 
-**Learn Redis by adding caching, messaging, and coordination to a SQL Server-backed .NET 10 API.**
+A hands-on **25-lesson Redis learning project** built with **ASP.NET Core .NET 10 Minimal APIs**, **SQL Server**, **StackExchange.Redis**, and **Memurai (Redis-compatible server for Windows)**.
 
-RedisWebAPI is the hands-on companion to a 25-lesson Redis learning track. Start with a product lookup, see a cache miss become a hit, then update the product and verify that the next read comes from SQL Server. The same project includes small experiments for Redis Pub/Sub, Streams, distributed locks, and rate limiting.
+The project demonstrates Redis caching, expiration, concurrency control, probabilistic membership checks, Pub/Sub, Streams, distributed locking, rate limiting, and operational monitoring. It is a **learning/reference implementation**, not a production-hardened distributed system.
 
-[Quick start](#quick-start) · [Cache walkthrough](#cache-walkthrough) · [API reference](#api-reference) · [25-lesson learning record](#25-lesson-learning-record) · [PharSightV2](#next-step-pharsightv2)
+> **Next learning goal:** Apply appropriate Redis caching patterns to **PharSightV2**, an existing .NET and SQL Server application. This integration is planned; it is **not part of the completed RedisWebAPI implementation**.
 
-## Architecture
+## 1. Technology stack
+
+| Component | Technology |
+| --- | --- |
+| API | ASP.NET Core Minimal API, .NET 10 |
+| Language | C# |
+| Primary database | SQL Server LocalDB (`RedisLearningDB`) |
+| Redis-compatible server | Memurai on Windows (`localhost:6379`) |
+| Redis client | StackExchange.Redis 3.1.31 |
+| Development tools | Visual Studio Code, PowerShell/CMD, Memurai CLI |
+| HTTP testing | VS Code REST Client (`RedisWebAPI.http`) |
+
+The API was tested at `http://localhost:5289`; a second instance was also used on port `5290` for multi-instance messaging exercises.
+
+## 2. Architecture
 
 ```mermaid
-flowchart LR
-    Client["HTTP client"] --> API["ASP.NET Core Minimal API"]
-    API --> SQL[("SQL Server · Products")]
-    API --> Redis[("Redis or Memurai")]
-    Redis --> Workers["Pub/Sub subscriber and Stream worker"]
-    SQL --> Filters["In-memory membership filters"]
-    Workers --> Filters
+flowchart TD
+    Client[HTTP Client / REST Client] --> API[ASP.NET Core Minimal API]
+    API --> Cache[RedisCacheService]
+    Cache <--> Redis[(Memurai / Redis)]
+    API --> Products[ProductService]
+    Products <--> SQL[(SQL Server / RedisLearningDB)]
+    API --> Publisher[Pub/Sub Publisher]
+    Publisher --> Redis
+    Redis --> Subscriber[Pub/Sub Subscriber]
+    API --> StreamPublisher[Redis Stream Publisher]
+    StreamPublisher --> Redis
+    Redis --> StreamWorker[Background Stream Consumer]
+    API --> Bloom[Bloom / Counting Bloom Filters]
+    API --> Lock[Distributed Lock Service]
+    Lock --> Redis
+    API --> Rate[Rate Limit Service]
+    Rate --> Redis
 ```
 
-SQL Server owns product records and enforces unique IDs. Redis stores cache entries, product-change messages, locks, and rate counters. Each API process keeps its own Bloom and Counting Bloom filters.
+**SQL Server is the source of truth** for product records. Redis is used for cached reads and coordination. Bloom filters are probabilistic helpers and do not replace database validation.
 
-- [Program.cs](Program.cs) registers the services, initializes Redis and the filters, and maps the endpoints.
-- [ProductService.cs](Services/ProductService.cs) runs parameterized SQL queries through Microsoft.Data.SqlClient.
-- [Services/](Services/) contains the cache, messaging, filter, lock, and rate-limit implementations.
-- [Models/](Models/) contains the product and change-message models.
-- [RedisWebAPI.http](RedisWebAPI.http) contains requests from the learning exercises. Use the route table below for the current API and the walkthrough for a clean run.
+## 3. Local setup
 
-## Quick start
+### Prerequisites
 
-Use the .NET 10 SDK, a running Redis-compatible server with Streams support, and SQL Server. The original Windows setup uses Memurai on port 6379 and SQL Server LocalDB. The project pins StackExchange.Redis 3.1.31 in [RedisWebAPI.csproj](RedisWebAPI.csproj).
+- Windows with .NET 10 SDK
+- SQL Server LocalDB (or an appropriately configured SQL Server instance)
+- Memurai installed and running
+- VS Code (optional) and a REST client
 
-### 1. Prepare a local database
+### Run
 
-Run this script on your development SQL Server instance to create the sample schema and seed one product. On an existing database, check that the schema and sample ID are suitable before running the script.
-
-```sql
-IF DB_ID(N'RedisLearningDB') IS NULL
-    CREATE DATABASE RedisLearningDB;
-GO
-
-USE RedisLearningDB;
-GO
-
-IF OBJECT_ID(N'dbo.Products', N'U') IS NULL
-BEGIN
-    CREATE TABLE dbo.Products
-    (
-        Id INT NOT NULL PRIMARY KEY,
-        Name NVARCHAR(100) NOT NULL,
-        Price DECIMAL(18, 2) NOT NULL,
-        IsActive BIT NOT NULL
-    );
-END;
-
-IF NOT EXISTS (SELECT 1 FROM dbo.Products WHERE Id = 1001)
-    INSERT INTO dbo.Products (Id, Name, Price, IsActive)
-    VALUES (1001, N'Product A', 350.00, 1);
-```
-
-### 2. Configure and run
-
-From the repository root in PowerShell, set the two connection strings. Replace the SQL string if you use an instance other than LocalDB.
+From PowerShell:
 
 ```powershell
-$env:ConnectionStrings__Redis = 'localhost:6379'
-$env:ConnectionStrings__SqlServer = 'Server=(localdb)\MSSQLLocalDB;Database=RedisLearningDB;Integrated Security=True;TrustServerCertificate=True'
-
-memurai-cli PING  # Use redis-cli PING with Redis
+cd D:\Learning\RedisLearning\RedisWebAPI
 dotnet restore
 dotnet build
-dotnet run --launch-profile http
+dotnet run
 ```
 
-Expect `PONG` and an API listener at `http://localhost:5289`. Startup initializes the `api-product-workers` consumer group, subscribes to `product-changes`, and loads product IDs from SQL Server into both filters. If startup fails, check that both services are reachable and that the configured database contains `Products`. Keep real credentials outside tracked configuration.
+Verify Redis from CMD:
 
-## Cache walkthrough
+```text
+memurai-cli
+PING
+```
 
-Run these commands in a second PowerShell session against your local development stack. Substitute `redis-cli` if you use Redis.
+Expected reply: `PONG`.
+
+Typical successful startup logs:
+
+```text
+Redis Stream consumer group ready: api-product-workers
+Redis Pub/Sub subscribed to channel: product-changes
+Bloom Filter initialized with 7 product IDs.
+Counting Bloom Filter initialized with 7 product IDs.
+Redis Stream background consumer started: worker-...
+Now listening on: http://localhost:5289
+Application started.
+```
+
+The number of initialized products depends on the current SQL data.
+
+### Configuration
+
+The learning setup uses:
+
+- Redis: `localhost:6379`
+- SQL database: `RedisLearningDB`
+- SQL instance used during development: `(localdb)\MSSQLLocalDB`
+
+The project reads its Redis connection from `ConnectionStrings:Redis` in `appsettings.json`. Configure SQL Server using the connection-string key expected by your current `ProductService` implementation. **Do not commit passwords, production connection strings, or secrets to Git.** Use environment variables or user secrets when needed.
+
+### SQL schema
+
+The learning database contains a `Products` table with these fields:
+
+| Column | Type | Purpose |
+| --- | --- | --- |
+| `Id` | `INT` primary key | Product ID |
+| `Name` | `NVARCHAR(100)` | Product name |
+| `Price` | `DECIMAL(18,2)` | Product price |
+| `IsActive` | `BIT` | Active flag |
+
+Example verification query:
+
+```sql
+USE RedisLearningDB;
+SELECT Id, Name, Price, IsActive
+FROM dbo.Products
+WHERE Id = 1001;
+```
+
+## 4. Learning progress — 25 lessons
+
+All 25 lessons in the learning plan were completed. The last lesson verified the final build and application startup; production-hardening work remains separate.
+
+| Lesson | Topic | Key outcome |
+| --- | --- | --- |
+| 1 | Redis basics and connectivity | Connected .NET API to Memurai |
+| 2 | Cache-aside reads | Product GET using Redis before SQL |
+| 3 | Cache invalidation | Product updates invalidate cached values |
+| 4 | Time-to-live (TTL) | Automatic expiration for cache entries |
+| 5 | TTL jitter | Randomized expiration to reduce simultaneous expiry |
+| 6 | Negative caching | Cache not-found results for short periods |
+| 7 | Negative-cache verification | Confirmed repeated missing IDs avoid repeated SQL lookups |
+| 8 | Concurrency / single flight | `SemaphoreSlim` prevents duplicate cache rebuilds in one process |
+| 9 | Redis data structures | Strings, Hashes, Lists, Sets, Sorted Sets |
+| 10 | Redis Streams fundamentals | `XADD`, consumer groups, reading messages |
+| 11 | Expiration practice | `SET`, `EXPIRE`, `TTL` |
+| 12 | Package security checks | Reviewed .NET dependency vulnerabilities |
+| 13 | Bloom Filter | Probabilistic membership checks |
+| 14 | Bloom Filter API integration | Membership checks and product creation validation |
+| 15 | Counting Bloom Filter | Add, remove, and rebuild membership counters |
+| 16 | Redis Pub/Sub | Product-change event publishing and subscribing |
+| 17 | Multi-instance Pub/Sub | Verified messages across API instances |
+| 18 | Redis reconnection | Rebuilt local filter state after reconnection |
+| 19 | Advanced Streams CLI | Pending entries, ACK, CLAIM, AUTOCLAIM |
+| 20 | Redis Streams in .NET | Publisher, consumer group, hosted background worker |
+| 21 | Distributed locking | `SET NX`-style lock acquisition and safe token release |
+| 22 | Rate limiting | Atomic fixed-window counter using Lua; HTTP 429 |
+| 23 | Cache invalidation strategies | Verified update → key deletion → fresh GET |
+| 24 | Monitoring and security | `INFO`, `CLIENT LIST`, `SLOWLOG`, configuration inspection |
+| 25 | Final integration review | Successful build and startup of Redis-enabled services |
+
+## 5. Product caching: cache-aside
+
+The product GET endpoint is **singular**:
+
+```http
+GET http://localhost:5289/api/product/1001
+```
+
+Read flow:
+
+1. Look for `product:1001` in Redis.
+2. If a cached product exists, deserialize and return it (**CACHE HIT**).
+3. If absent, acquire an in-process `SemaphoreSlim` and check Redis again.
+4. Fetch the product from SQL Server (**CACHE MISS**).
+5. Cache the product with a randomized TTL and return it.
+6. If the product does not exist, cache a short-lived not-found marker and return HTTP 404.
+7. Always release the semaphore in `finally`.
+
+Example terminal output:
+
+```text
+call
+CACHE MISS
+Getting product from SQL Server...
+Cache TTL: 353 seconds.
+Product stored in Redis.
+call
+CACHE HIT
+```
+
+Example Redis inspection:
+
+```redis
+GET product:1001
+TTL product:1001
+```
+
+An observed cached value was:
+
+```json
+{"Id":1001,"Name":"Product A","Price":350.00,"IsActive":true}
+```
+
+**TTL jitter:** the product cache used a randomized lifetime from **240 to 360 seconds** in the reviewed GET implementation.
+
+**Negative caching:** a missing product returns HTTP 404 and stores a temporary not-found marker. In the reviewed code, the TTL was **59 seconds**, although an older log message incorrectly said 30 seconds. Keep logging consistent with the actual TTL.
+
+**Concurrency note:** `SemaphoreSlim` protects a single API process; it does not coordinate cache rebuilds across multiple instances.
+
+## 6. Product update and invalidation
+
+The PUT route used for the successful Lesson 23 test was:
+
+```http
+PUT http://localhost:5289/api/product/1001
+Content-Type: application/json
+
+{
+  "id": 1001,
+  "name": "Product A Updated",
+  "price": 450.00,
+  "isActive": true
+}
+```
+
+Verified results:
+
+- PUT returned **HTTP 200** with the updated product.
+- `GET product:1001` in Memurai CLI returned **`(nil)`** after the update, showing the cache entry was removed.
+- A subsequent GET returned the updated product with **HTTP 200**.
+
+```json
+{
+  "id": 1001,
+  "name": "Product A Updated",
+  "price": 450.00,
+  "isActive": true
+}
+```
+
+The recommended order is **commit the SQL change successfully, then invalidate the related Redis cache key**. This is not an atomic cross-system transaction; handle invalidation failures, concurrent reads, and eventual consistency in production.
+
+## 7. Redis data structures
+
+Useful CLI examples:
+
+```redis
+SET user:1 "Jaydeep"
+GET user:1
+EXPIRE user:1 120
+TTL user:1
+
+HSET product:1 name "Product A" price "350"
+HGET product:1 name
+HGETALL product:1
+
+LPUSH recent-products 1001 1002
+LRANGE recent-products 0 -1
+
+SADD active-products 1001 1002
+SMEMBERS active-products
+SREM active-products 1002
+
+ZADD product-rankings 10 1001 20 1002
+ZRANGE product-rankings 0 -1 WITHSCORES
+```
+
+Redis string values and set members are case-sensitive: `jaydeep` and `Jaydeep` are distinct.
+
+## 8. Bloom Filter and Counting Bloom Filter
+
+### Bloom Filter
+
+A Bloom Filter can quickly answer **definitely not present** or **possibly present**. It may have false positives but should not have false negatives when correctly maintained for the relevant data set.
+
+The learning exercise tested **100,000** candidate values and observed **3 possible matches**; the reported false-positive percentage was **0.003%** for that test.
+
+Endpoints implemented during the course included:
+
+```http
+GET http://localhost:5289/api/bloom-check/1001
+```
+
+### Counting Bloom Filter
+
+Counting Bloom Filters use counters, allowing removal when carefully implemented. The project added endpoints for checking, deleting, and rebuilding the local filter:
+
+```http
+GET http://localhost:5289/api/counting-bloom-check/1001
+DELETE http://localhost:5289/api/counting-bloom-delete/5001
+POST http://localhost:5289/api/counting-bloom-rebuild
+```
+
+The filters were initialized from SQL Server at application startup. The final startup log showed **7 product IDs** loaded into each filter.
+
+**Important:** these filters are in-memory per API instance. They are not authoritative; a membership result must not replace SQL uniqueness or existence checks. Cross-instance event delivery, reconnects, and message loss require special care.
+
+## 9. Redis Pub/Sub
+
+The project publishes product-change notifications on the channel:
+
+```text
+product-changes
+```
+
+A subscriber receives changes and updates its local Counting Bloom Filter. The exercise used two API instances to verify event propagation, and implemented reconnection handling that rebuilds the local filter from SQL after Redis reconnects.
+
+**Limitation:** Pub/Sub is **at-most-once / fire-and-forget**. A disconnected subscriber can miss events. A rebuild from the authoritative SQL database helps recover state, but reconnection and synchronization races still need production design.
+
+## 10. Redis Streams
+
+Stream key:
+
+```text
+product-changes-stream
+```
+
+Learning consumer groups:
+
+- `product-workers` — CLI exercises
+- `api-product-workers` — .NET API background consumer
+
+Example CLI operations:
+
+```redis
+XADD product-changes-stream * ProductId 17001 Action created
+XRANGE product-changes-stream - +
+XLEN product-changes-stream
+XINFO GROUPS product-changes-stream
+XINFO CONSUMERS product-changes-stream api-product-workers
+XPENDING product-changes-stream api-product-workers
+```
+
+Additional operations practiced: `XREAD`, `XGROUP CREATE`, `XREADGROUP`, `XACK`, `XCLAIM`, and `XAUTOCLAIM`.
+
+### .NET services
+
+- `RedisStreamPublisher` publishes `{ ProductId, Action }` events.
+- `RedisStreamConsumer` reads a consumer group, updates the Counting Bloom Filter, and acknowledges successfully processed messages.
+- `RedisStreamBackgroundService` polls periodically and logs processing errors.
+
+Learning/test endpoints:
+
+```http
+POST http://localhost:5289/api/stream-publish/17001/created
+POST http://localhost:5289/api/stream-process/test-worker
+```
+
+The background worker was verified processing events automatically. `XPENDING` for `api-product-workers` returned **0** after processing in the exercise.
+
+**Production limitations:** messages delivered to one consumer in a consumer group are **not broadcast** to every instance. Add pending-message recovery, retries, poison-message/dead-letter handling, idempotency, retention policies, and an appropriate event/outbox strategy. Avoid publishing fake product IDs into the production membership pipeline.
+
+## 11. Distributed locking
+
+`RedisDistributedLockService` uses a unique token and a Redis lock key such as:
+
+```text
+lock:product:18001
+```
+
+It attempts acquisition with a set-if-not-exists operation and an expiration. Release checks ownership using the token.
+
+Test endpoint:
+
+```http
+POST http://localhost:5289/api/distributed-lock-test/18001
+```
+
+In the learning test, the lock TTL was **15 seconds**, and the simulated operation lasted **8 seconds**. Two overlapping requests for the same product produced:
+
+- One successful request
+- One **HTTP 409 Conflict** with `This product is already being processed.`
+- Log: `Lock release for Product 18001: True`
+
+**Production note:** lock expiration, Redis failover, and long-running work can break mutual exclusion. Consider renewal, fencing tokens, idempotent operations, and database constraints for critical workflows.
+
+## 12. Redis rate limiting
+
+`RedisRateLimitService` implements an atomic **fixed-window** counter with Lua:
+
+1. `INCR` the client counter.
+2. On the first request, apply `PEXPIRE` for the window.
+3. Allow requests while the count is within the configured limit.
+4. Return HTTP 429 after the limit is exceeded.
+
+Learning endpoint:
+
+```http
+GET http://localhost:5289/api/rate-limit-test/client-1001
+```
+
+Configured learning limit: **5 requests per 60 seconds**.
+
+Verified sixth-request response:
+
+```http
+HTTP/1.1 429 Too Many Requests
+Content-Type: application/json; charset=utf-8
+
+{
+  "message": "Too many requests. Please try again later.",
+  "clientId": "client-1001",
+  "requestCount": 6,
+  "limit": 5
+}
+```
+
+**Production note:** do not trust a freely chosen route parameter as a client identity. Use a validated authenticated principal or trusted API key, consider `Retry-After` and rate-limit response headers, and choose a rate-limiting algorithm appropriate for the traffic pattern.
+
+## 13. Monitoring and diagnostics
+
+Commands practiced:
+
+```redis
+INFO server
+INFO memory
+INFO stats
+INFO clients
+CLIENT LIST
+SLOWLOG GET 10
+CONFIG GET maxmemory
+CONFIG GET maxmemory-policy
+CONFIG GET requirepass
+```
+
+Observed local Memurai snapshot from November 2026:
+
+| Metric | Observed value |
+| --- | --- |
+| Memurai version | `8.1.242` |
+| Redis compatibility version | `8.2.7` |
+| Mode | Standalone |
+| Bound listener | `127.0.0.1:6379` |
+| Used memory | `1.48M` |
+| Max memory | `8.00G` |
+| Memory policy | `noeviction` |
+| Keyspace hits | `3010` |
+| Keyspace misses | `16` |
+| Keyspace hit ratio | **99.47%** |
+| Expired keys | `3` |
+| Evicted keys | `0` |
+| Rejected connections | `0` |
+| Connected clients | `2` |
+| Pub/Sub channels | `1` |
+| Recent slow-log entries | Empty |
+| Legacy `requirepass` | Empty |
+
+The hit ratio is `3010 / (3010 + 16) × 100 ≈ 99.47%`. These are **Redis-wide key lookup statistics**, not exclusively the product-cache hit rate or a production performance benchmark.
+
+**Configuration considerations:** `noeviction` rejects memory-growing writes at the memory limit. A cache-only instance might use an eviction policy such as `allkeys-lru`, but this project also uses Streams and other data that may require retention. Do not change eviction settings without classifying your data. The development listener was bound to localhost; production should use appropriate authentication/ACLs, network restrictions, and transport security.
+
+## 14. Troubleshooting notes
+
+### HTTP 404 caused by an incorrect route
+
+The actual GET route is:
+
+```http
+GET /api/product/1001
+```
+
+Calling `/api/products/1001` (plural) returned HTTP 404 **before entering the endpoint**. Correcting the URL returned HTTP 200.
+
+### Redis key missing
+
+```redis
+GET product:1001
+```
+
+`(nil)` can mean the key is absent, expired, or was invalidated. It does **not**, by itself, prove the SQL product is missing.
+
+### Check product in SQL Server
+
+```sql
+SELECT Id, Name, Price, IsActive
+FROM dbo.Products
+WHERE Id = 1001;
+```
+
+### Check API cache behavior
+
+Look for:
+
+```text
+CACHE MISS
+Getting product from SQL Server...
+Product stored in Redis.
+CACHE HIT
+```
+
+### Dependency security
+
+The course included a NuGet vulnerability scan and review of an `Microsoft.AspNetCore.OpenApi` package warning. Recheck dependencies periodically:
 
 ```powershell
-$base = 'http://localhost:5289'
-memurai-cli DEL product:1001
-
-Invoke-RestMethod "$base/api/product/1001"  # CACHE MISS, reads SQL
-Invoke-RestMethod "$base/api/product/1001"  # CACHE HIT
-memurai-cli TTL product:1001
-
-$body = @{ name = 'Product A Updated'; price = 450.00; isActive = $true } |
-    ConvertTo-Json
-Invoke-RestMethod "$base/api/product/1001" -Method Put -ContentType 'application/json' -Body $body
-
-memurai-cli GET product:1001              # (nil) before another read
-Invoke-RestMethod "$base/api/product/1001"  # CACHE MISS, returns updated data
+dotnet list package --vulnerable
 ```
 
-The GET handler checks Redis before SQL. On a miss it takes a single process-wide `SemaphoreSlim`, checks Redis again, and loads the product from SQL. A successful lookup gets a randomized TTL of **240–360 seconds**. An absent row is cached as `__NOT_FOUND__` for **59 seconds** and returns **404**. Try a known-unused ID twice to see the negative-cache path. The semaphore serializes cold reads across product IDs within one process.
+Use the equivalent command supported by your installed SDK if this syntax is deprecated.
 
-PUT updates SQL first and then removes the Redis key. POST and DELETE also invalidate cache entries, and publish `created` or `deleted` to Pub/Sub. A successful POST clears any negative-cache marker for the new ID. These are separate operations across SQL Server and Redis, so failures and concurrent reads can leave temporary inconsistencies.
+## 15. Final verification
 
-## API reference
+The final lesson successfully ran:
 
-### Product routes
+```powershell
+dotnet build
+dotnet run
+```
 
-| Method | Route | Behavior |
-| --- | --- | --- |
-| GET | `/api/product/{id}` | Read through the cache. Returns 200 or 404. |
-| POST | `/api/product` | Insert a product. Returns 201 or 409 for a duplicate ID. |
-| PUT | `/api/product/{id}` | Update an existing product and invalidate its cache key. The route ID takes precedence. |
-| DELETE | `/api/product/{id}` | Delete an existing product, publish a change, and invalidate the key. |
+Observed build output:
 
-POST accepts `id`, `name`, `price`, and `isActive`. For PUT, use the body in the walkthrough. Product paths use singular `product`.
+```text
+RedisWebAPI net10.0 succeeded
+Build succeeded in 4.0s
+```
 
-### Learning routes
+Observed startup:
 
-| Method | Route | Experiment |
-| --- | --- | --- |
-| GET | `/api/bloom-test/{id}` | Check standard Bloom filter membership. |
-| GET | `/api/bloom-test/false-positives` | Sample possible matches for the filter exercise. |
-| GET | `/api/counting-bloom-test` | Demonstrate addition and removal. |
-| GET | `/api/counting-bloom-check/{id}` | Check local Counting Bloom membership. |
-| POST | `/api/counting-bloom-rebuild` | Reload Counting Bloom membership from SQL. |
-| POST | `/api/counting-bloom-concurrent-test` | Exercise concurrent additions. |
-| POST | `/api/counting-bloom-concurrent-remove-test` | Exercise concurrent removals. |
-| POST | `/api/counting-bloom-rebuild-test` | Exercise a filter rebuild. |
-| POST | `/api/pubsub-test/{productId}/{action}` | Publish a sample Pub/Sub message. |
-| POST | `/api/stream-publish/{productId}/{action}` | Append a sample Stream event. |
-| POST | `/api/stream-process/{consumerName}` | Manually process a batch alongside the hosted consumer. |
-| POST | `/api/distributed-lock-test/{productId}` | Hold a 15-second lease during an 8-second operation. Overlapping requests for the same ID can return 409. |
-| GET | `/api/rate-limit-test/{clientId}` | Allow five requests per 60-second window. The sixth returns 429. |
+```text
+Redis Stream consumer group ready: api-product-workers
+Redis Pub/Sub subscribed to channel: product-changes
+Bloom Filter initialized with 7 product IDs.
+Counting Bloom Filter initialized with 7 product IDs.
+Redis Stream background consumer started: worker-...
+Now listening on: http://localhost:5289
+Application started.
+```
 
-Use a disposable local database and Redis instance for the learning routes. Some exercises modify the process’s filter state or add sample messages without changing SQL.
+This verifies **compilation and startup**, not every possible production failure mode. Individual API exercises were verified during the course.
 
-## Redis behavior you can inspect
+## 16. Production-hardening backlog
 
-| Feature | Key or channel | What to look for |
-| --- | --- | --- |
-| Cache-aside | `product:{id}` | `GET product:1001` and `TTL product:1001` after reads and writes. |
-| Pub/Sub | `product-changes` | Active subscribers apply `created` and `deleted` to their local Counting Bloom filters. Reconnection triggers a SQL-backed rebuild. |
-| Streams | `product-changes-stream` | The hosted worker reads new messages in `api-product-workers`, applies recognized actions, and acknowledges them. |
-| Distributed lock | `lock:product:{id}` | Acquire with set-if-absent and expiry. Release requires the same ownership token. |
-| Rate limiting | `rate-limit:{clientId}` | A Lua script increments the counter and sets expiration on its first increment. |
+Before using these patterns for critical business workloads:
 
-The filters answer **possibly present** or **absent from this filter**. Membership can diverge from SQL after a missed message, and the standard Bloom filter cannot remove individual IDs. Both start with small learning-oriented defaults. The Counting Bloom implementation also retains a set of added values to guard against duplicate additions and incorrect removals.
+- [ ] Add Redis health checks, structured logs, and application-level cache hit/miss metrics.
+- [ ] Handle Redis outages with an explicit fallback strategy for noncritical caching.
+- [ ] Ensure database commits and cache invalidation are coordinated, with retry/reconciliation mechanisms.
+- [ ] Avoid stale cache repopulation during concurrent reads and writes.
+- [ ] Add durable event delivery/outbox where event loss is unacceptable.
+- [ ] Recover pending Stream messages and implement retries, dead-letter handling, and idempotency.
+- [ ] Review consumer-group semantics before updating per-instance in-memory state.
+- [ ] Validate distributed lock lifetime and fencing requirements.
+- [ ] Secure Redis with appropriate authentication, ACLs, network boundaries, and TLS where available.
+- [ ] Separate ephemeral cache keys from durable Streams or configure eviction/retention accordingly.
+- [ ] Remove or protect learning-only endpoints before deployment.
+- [ ] Add integration tests, load tests, and failure/reconnection tests.
 
-Pub/Sub delivers to connected subscribers. A shared Stream group distributes work across consumers, so one group does not update every instance’s local filter. Inspect Stream state with `XINFO GROUPS product-changes-stream` and `XPENDING product-changes-stream api-product-workers`. On a new stream, the initialization entry itself can remain pending because it lacks `ProductId` and `Action`. The worker reads new messages and has no automatic pending-entry recovery.
+## 17. Next project: Redis with PharSightV2 (planned)
 
-For local operations practice, use `INFO stats`, `INFO memory`, `CLIENT LIST`, and `SLOWLOG GET 10`. Redis-wide keyspace hit ratios include activity outside product caching. For application measurements, track product-cache hits, SQL calls, and request latency separately.
+The next learning phase is to integrate Redis into an existing **.NET + SQL Server** application, **PharSightV2**. Start with low-risk read-heavy workflows and measure improvements before expanding.
 
-## 25-lesson learning record
+Suggested phased plan:
 
-| Lessons | Topic | What the exercise covered |
-| --- | --- | --- |
-| 1–3 | Redis connectivity, cache-aside, invalidation | Connect to Memurai, read products through Redis, and invalidate after SQL updates. |
-| 4–8 | TTL, jitter, negative caching, verification, concurrency | Spread expiration, cache misses for absent rows, and avoid duplicate cold loads within a process. |
-| 9–12 | Data structures, Streams basics, expiry practice, dependency review | Practice Strings, Hashes, Lists, Sets, Sorted Sets, stream groups, expiry commands, and NuGet auditing. |
-| 13–15 | Bloom filter, API integration, Counting Bloom filter | Check possible membership, remove tracked IDs, and rebuild from SQL. The recorded false-positive exercise observed 3 possible matches in 100,000 candidates, or 0.003% for that run. |
-| 16–18 | Pub/Sub, multiple instances, reconnection | Observe product events across two API processes and rebuild local state after reconnecting. |
-| 19–20 | Advanced Streams CLI and .NET worker | Practice pending entries, acknowledgment, and claiming in the CLI, then publish and consume events in .NET. |
-| 21–23 | Distributed locks, rate limits, invalidation | Observe one contested lock request return 409, the sixth rate-limited request return 429, and a fresh product read after PUT. |
-| 24–25 | Monitoring and integration review | Inspect Redis diagnostics and complete the course’s final .NET build and startup check. |
+1. **Identify candidate queries:** select frequently requested, expensive, read-heavy product/master-data endpoints.
+2. **Measure baseline:** SQL query duration, request latency, request volume, and response size.
+3. **Introduce cache-aside:** stable cache keys, serialization, and reasonable TTLs.
+4. **Add safe invalidation:** invalidate on successful product/master-data changes and approved workflows.
+5. **Account for multi-instance deployments:** decide whether Pub/Sub, durable events, or SQL-based reconciliation is required.
+6. **Instrument and test:** cache hit rate, stale-read behavior, Redis downtime, and data correctness.
+7. **Roll out incrementally:** use configuration or feature flags and keep SQL Server authoritative.
 
-## Production considerations
+Potential candidates to **evaluate** (not yet implemented): product details, stable master lookups, read-heavy paging endpoints, and approved data views. Avoid caching highly dynamic approval/decision state without a precise invalidation and consistency design.
 
-- **Availability and consistency.** Startup needs Redis and SQL Server. Request-path cache helpers handle Redis connection exceptions, while SQL writes, Pub/Sub publication, and cache invalidation can fail independently. Define recovery and stale-read behavior before reusing the pattern.
-- **Event recovery.** Add retention, pending-message recovery, and idempotent processing where delivery matters. Use an outbox or reconciliation when changes must survive a failure between SQL and Redis.
-- **Coordination boundaries.** The cache semaphore is process-wide. A Redis lock can expire during work, and the rate-limit demo accepts a caller-supplied ID. Use authoritative identity and choose lock guarantees for the workload.
-- **Operational controls.** Keep learning endpoints in development environments. Plan Redis ACLs, network boundaries, transport security, health checks, and separate retention or eviction requirements for cache keys and streams.
+## 18. Git commands
 
-## Next step: PharSightV2
+Place this content in the repository root as `README.md`, then run:
 
-The planned follow-on is to apply the cache-aside pattern to a read-heavy .NET and SQL Server workflow in PharSightV2. A stable product-detail or master-data lookup is a candidate. Measure SQL call volume and request latency, define invalidation for successful writes or approved changes, and test stale reads and Redis downtime before widening the rollout.
+```powershell
+cd D:\Learning\RedisLearning\RedisWebAPI
+git status
+git add README.md
+git commit -m "docs: document Redis learning project and 25 lessons"
+git push
+```
+
+Run `git push` only after confirming your intended branch and remote are configured. Review `git status` to avoid accidentally committing secrets or unrelated changes.
+
+---
+
+**Status:** 25/25 Redis learning lessons completed; final .NET 10 build and application startup verified. **Next:** PharSightV2 Redis integration, starting with a carefully chosen cache-aside use case.
