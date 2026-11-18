@@ -230,3 +230,14 @@ GET http://localhost:5289/api/rate-limit-test/client-1001
 
 ### Invalidation
 GET http://localhost:5289/api/product/1001
+
+### Invalidation Update Product
+PUT http://localhost:5289/api/product/1001
+Content-Type: application/json
+
+{
+  "id": 1001,
+  "name": "Product A Updated",
+  "price": 450.00,
+  "isActive": true
+}
