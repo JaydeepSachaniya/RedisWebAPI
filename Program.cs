@@ -120,6 +120,7 @@ app.MapGet("/api/product/{id}", async (
     RedisCacheService cache,
     ProductService productService) =>
 {
+    Console.WriteLine("call");
     string cacheKey = $"product:{id}";
 
     // --------------------------------------------------
@@ -203,7 +204,7 @@ app.MapGet("/api/product/{id}", async (
 
             if (negativeCacheStored)
             {
-                Console.WriteLine("Negative cache stored for 30 seconds.");
+                Console.WriteLine("Negative cache stored for 59 seconds.");
             }
             else
             {
