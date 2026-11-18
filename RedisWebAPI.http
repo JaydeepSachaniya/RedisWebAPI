@@ -224,3 +224,6 @@ POST http://localhost:5289/api/stream-publish/17001/created
 
 ### Distributed Lock Test
 POST http://localhost:5289/api/distributed-lock-test/18001
+
+### Rate Limiting Test
+GET http://localhost:5289/api/rate-limit-test/client-1001

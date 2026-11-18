@@ -46,7 +46,14 @@ builder.Services.AddSingleton<RedisStreamConsumer>();
 builder.Services.AddHostedService<RedisStreamBackgroundService>();
 
 //--------------------------------------------------
+// Add Redis Distributed Lock Service
+//--------------------------------------------------
 builder.Services.AddSingleton<RedisDistributedLockService>();
+
+//--------------------------------------------------
+// Add Redis Rate Limit Service
+//--------------------------------------------------
+builder.Services.AddSingleton<RedisRateLimitService>();
 
 // --------------------------------------------------
 // Build Application
@@ -748,7 +755,7 @@ app.MapPost("/api/stream-process/{consumerName}",
     });
 
 //
-// 
+// Redis Distributed Lock - Test
 //
 app.MapPost("/api/distributed-lock-test/{productId:int}",
     async (int productId, RedisDistributedLockService lockService) =>
@@ -792,5 +799,39 @@ app.MapPost("/api/distributed-lock-test/{productId:int}",
         }
     });
 
+//
+// Redis Rate Limit Test
+//
+app.MapGet("/api/rate-limit-test/{clientId}",
+    async (string clientId, RedisRateLimitService rateLimitService) =>
+    {
+        const int limit = 5;
+
+        var result = await rateLimitService.CheckRateLimitAsync(
+            clientId,
+            limit,
+            TimeSpan.FromMinutes(1));
+
+        if (!result.Allowed)
+        {
+            return Results.Json(
+                new
+                {
+                    Message = "Too many requests. Please try again later.",
+                    ClientId = clientId,
+                    RequestCount = result.Count,
+                    Limit = limit
+                },
+                statusCode: StatusCodes.Status429TooManyRequests);
+        }
+
+        return Results.Ok(new
+        {
+            Message = "Request allowed.",
+            ClientId = clientId,
+            RequestCount = result.Count,
+            Remaining = limit - result.Count
+        });
+    });
 
 app.Run();
