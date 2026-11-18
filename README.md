@@ -4,7 +4,7 @@ A hands-on **25-lesson Redis learning project** built with **ASP.NET Core .NET 1
 
 The project demonstrates Redis caching, expiration, concurrency control, probabilistic membership checks, Pub/Sub, Streams, distributed locking, rate limiting, and operational monitoring. It is a **learning/reference implementation**, not a production-hardened distributed system.
 
-> **Next learning goal:** Apply appropriate Redis caching patterns to **PharSightV2**, an existing .NET and SQL Server application. This integration is planned; it is **not part of the completed RedisWebAPI implementation**.
+> **Next learning goal:** Explore Redis caching patterns for existing enterprise applications built with .NET and SQL Server. Production-oriented integration is planned; it is **not part of the completed RedisWebAPI implementation**.
 
 ## 1. Technology stack
 
@@ -536,9 +536,9 @@ Before using these patterns for critical business workloads:
 - [ ] Remove or protect learning-only endpoints before deployment.
 - [ ] Add integration tests, load tests, and failure/reconnection tests.
 
-## 17. Next project: Redis with PharSightV2 (planned)
+## 17. Future work: Redis integration in production environments (planned)
 
-The next learning phase is to integrate Redis into an existing **.NET + SQL Server** application, **PharSightV2**. Start with low-risk read-heavy workflows and measure improvements before expanding.
+The next learning phase is to evaluate Redis integration patterns for **production .NET + SQL Server environments**. Start with low-risk, read-heavy workflows and measure improvements before expanding. These are proposed practices, not features already deployed in production.
 
 Suggested phased plan:
 
@@ -568,4 +568,4 @@ Run `git push` only after confirming your intended branch and remote are configu
 
 ---
 
-**Status:** 25/25 Redis learning lessons completed; final .NET 10 build and application startup verified.
+**Status:** 25/25 Redis learning lessons completed; final .NET 10 build and application startup verified. **Next:** Explore production-environment Redis integration, starting with a carefully chosen cache-aside use case.
