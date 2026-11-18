@@ -568,4 +568,4 @@ Run `git push` only after confirming your intended branch and remote are configu
 
 ---
 
-**Status:** 25/25 Redis learning lessons completed; final .NET 10 build and application startup verified. **Next:** PharSightV2 Redis integration, starting with a carefully chosen cache-aside use case.
+**Status:** 25/25 Redis learning lessons completed; final .NET 10 build and application startup verified.
