@@ -44,6 +44,10 @@ builder.Services.AddSingleton<RedisStreamConsumer>();
 // Add Redis Stream Background Service
 //--------------------------------------------------
 builder.Services.AddHostedService<RedisStreamBackgroundService>();
+
+//--------------------------------------------------
+builder.Services.AddSingleton<RedisDistributedLockService>();
+
 // --------------------------------------------------
 // Build Application
 // --------------------------------------------------
@@ -742,5 +746,51 @@ app.MapPost("/api/stream-process/{consumerName}",
             ProcessedCount = processedCount
         });
     });
+
+//
+// 
+//
+app.MapPost("/api/distributed-lock-test/{productId:int}",
+    async (int productId, RedisDistributedLockService lockService) =>
+    {
+        string resource = $"product:{productId}";
+
+        string? lockToken =
+            await lockService.AcquireLockAsync(
+                resource,
+                TimeSpan.FromSeconds(15));
+
+        if (lockToken == null)
+        {
+            return Results.Conflict(new
+            {
+                Message = "This product is already being processed.",
+                ProductId = productId
+            });
+        }
+
+        try
+        {
+            Console.WriteLine($"Lock acquired for Product {productId}");
+
+            await Task.Delay(8000);
+
+            return Results.Ok(new
+            {
+                Message = "Product processed successfully.",
+                ProductId = productId
+            });
+        }
+        finally
+        {
+            bool released =
+                await lockService.ReleaseLockAsync(
+                    resource,
+                    lockToken);
+
+            Console.WriteLine($"Lock release for Product {productId}: {released}");
+        }
+    });
+
 
 app.Run();

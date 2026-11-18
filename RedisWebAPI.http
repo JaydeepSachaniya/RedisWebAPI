@@ -221,3 +221,6 @@ POST http://localhost:5289/api/stream-process/worker-1
 
 ### Publish Redis Stream Message
 POST http://localhost:5289/api/stream-publish/17001/created
+
+### Distributed Lock Test
+POST http://localhost:5289/api/distributed-lock-test/18001
